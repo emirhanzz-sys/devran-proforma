@@ -6,22 +6,60 @@ const prefix='devran.proforma.v1.';
 const row=()=>({name:'',quantity:'1',unit:'Adet',price:'',vat:'20'});
 function records(){return Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>JSON.parse(localStorage.getItem(k))).sort((a,b)=>b.time-a.time)}
 function blank(previous,all){let num=1;while(all.some(x=>x.no==='PF-'+date.slice(0,4)+'-'+String(num).padStart(4,'0')))num++;
-return {id:crypto.randomUUID(),no:'PF-'+date.slice(0,4)+'-'+String(num).padStart(4,'0'),date,currency:'TRY',mode:'KDV hariç',sellerName:previous?.sellerName??'Devran Mali Müşavirlik',sellerTax:previous?.sellerTax??'',sellerOffice:previous?.sellerOffice??'',sellerAddress:previous?.sellerAddress??'',buyerName:'',buyerTax:'',buyerOffice:'',buyerAddress:'',items:[row()],notes:''}}
+return {id:crypto.randomUUID(),no:'PF-'+date.slice(0,4)+'-'+String(num).padStart(4,'0'),date,currency:'TRY',mode:'KDV hariç',sellerName:previous?.sellerName??'Devran Mali Müşavirlik',sellerLogo:previous?.sellerLogo,sellerTax:previous?.sellerTax??'',sellerOffice:previous?.sellerOffice??'',sellerAddress:previous?.sellerAddress??'',buyerName:'',buyerTax:'',buyerOffice:'',buyerAddress:'',items:[row()],notes:''}}
 let all=[];try{all=records()}catch{}
 let doc=all[0]||blank(null,[]);
 function save(){doc.time=Date.now();try{localStorage.setItem(prefix+doc.id,JSON.stringify(doc));$('#status').textContent='Bu tarayıcıya kaydedildi'}catch{$('#status').textContent='Bu tarayıcıya kayıt yapılamadı'}}
 function field(k,label,opts={}){const val=escapeHtml(doc[k]);const el=opts.values?'<select data-key="'+k+'">'+opts.values.map(v=>'<option '+(v===doc[k]?'selected':'')+'>'+v+'</option>').join('')+'</select>':'<input data-key="'+k+'" type="'+(opts.type||'text')+'" value="'+val+'" placeholder="'+(opts.placeholder||'')+'">';return '<label class="'+(opts.wide?'wide':'')+'">'+label+el+'</label>'}
 function partyFields(p){return field(p+'Name','Ad soyad / Firma unvanı',{wide:true,placeholder:'Firma veya kişi adı'})+field(p+'Tax','VKN / TCKN')+field(p+'Office','Vergi dairesi')+field(p+'Address','Adres',{wide:true})}
 function drawLines(){$('#lines').innerHTML=doc.items.map((r,i)=>{const input=(k,t,numeric=false)=>'<label>'+t+'<input data-row="'+i+'" data-prop="'+k+'" '+(numeric?'inputmode="decimal"':'')+' value="'+escapeHtml(r[k])+'"></label>';return '<div class="item"><div class="linehead">'+input('name','Ürün / hizmet açıklaması')+'<button data-remove="'+i+'" aria-label="Kalemi sil">Sil</button></div><div class="numbers">'+input('quantity','Miktar',true)+input('unit','Birim')+input('price','Birim fiyat',true)+input('vat','KDV (%)',true)+'</div></div>'}).join('')}
-function editor(){$('#document').innerHTML=field('no','Proforma no')+field('date','Düzenleme tarihi',{type:'date'})+field('currency','Para birimi',{values:['TRY','USD','EUR','GBP']})+field('mode','Birim fiyat girişi',{values:['KDV hariç','KDV dahil']});$('#seller .grid').innerHTML=partyFields('seller');$('#buyer').innerHTML=partyFields('buyer');$('#notes').value=doc.notes;drawLines();preview()}
+function editor(){$('#document').innerHTML=field('no','Proforma no')+field('date','Düzenleme tarihi',{type:'date'})+field('currency','Para birimi',{values:['TRY','USD','EUR','GBP']})+field('mode','Birim fiyat girişi',{values:['KDV hariç','KDV dahil']});$('#seller .grid').innerHTML=partyFields('seller')+logoControls();$('#buyer').innerHTML=partyFields('buyer');$('#notes').value=doc.notes;drawLines();preview()}
 function number(v){const s=String(v).trim();return /^\d+(,\d+)?$/.test(s)?Number(s.replace(',','.')):/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)?Number(s.replaceAll('.','').replace(',','.')):/^\d+\.\d+$/.test(s)?Number(s):NaN}
 const round=v=>Math.round((v+Number.EPSILON)*100);
 function amount(r){const qty=number(r.quantity),price=number(r.price||0),rate=number(r.vat||0);if(![qty,price,rate].every(Number.isFinite)||rate>100)return null;
 const base=round(qty*price);if(doc.mode==='KDV dahil'){const net=Math.round(base/(1+rate/100));return {net,tax:base-net}}return {net:base,tax:Math.round(base*rate/100)}}
 const money=c=>new Intl.NumberFormat('tr-TR',{style:'currency',currency:doc.currency}).format(c/100);
-function party(p,title){const detail=[doc[p+'Address'],doc[p+'Office']&&doc[p+'Office']+' VD',doc[p+'Tax']&&'VKN / TCKN '+doc[p+'Tax']].filter(Boolean).join('\n');return '<div class="party"><div class="tag">'+title+'</div><b>'+escapeHtml(doc[p+'Name']||'—')+'</b><span>'+escapeHtml(detail)+'</span></div>'}
+function logoControls(){
+  return '<div class="wide"><label>Firma logosu (isteğe bağlı)<input id="seller-logo" type="file" accept="image/png,image/jpeg,image/webp"></label><small>PNG, JPG veya WebP</small> <button type="button" id="clear-logo">Logoyu kaldır</button><span id="logo-message" role="status"></span></div>';
+}
+
+let logoRequest=0;
+document.addEventListener('change',async event=>{
+  const input=event.target;
+  if(input.id!=='seller-logo'||!input.files.length)return;
+  const target=doc;
+  const request=++logoRequest;
+  const file=input.files[0];
+  const url=URL.createObjectURL(file);
+  try{
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error();
+    const image=new Image();
+    image.src=url;
+    await image.decode();
+    if(doc!==target||request!==logoRequest)return;
+    const scale=Math.min(1,600/image.naturalWidth,360/image.naturalHeight);
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    doc.sellerLogo=canvas.toDataURL('image/webp',0.9);
+    preview();save();
+    $('#logo-message').textContent=' Firma logosu eklendi.';
+  }catch{
+    if(doc===target&&request===logoRequest)$('#logo-message').textContent=' Görsel açılamadı. PNG, JPG veya WebP seçin.';
+  }finally{URL.revokeObjectURL(url);input.value=''}
+});
+document.addEventListener('click',event=>{
+  if(event.target.id!=='clear-logo')return;
+  logoRequest++;
+  doc.sellerLogo='';
+  preview();save();
+  $('#logo-message').textContent=' Firma logosu kaldırıldı.';
+});
+
+function party(p,title){const detail=[doc[p+'Address'],doc[p+'Office']&&doc[p+'Office']+' VD',doc[p+'Tax']&&'VKN / TCKN '+doc[p+'Tax']].filter(Boolean).join('\n');return '<div class="party"><div class="tag">'+title+'</div>'+(p==='seller'&&doc.sellerLogo?'<img src="'+escapeHtml(doc.sellerLogo)+'" alt="Düzenleyen firma logosu" style="display:block;max-width:min(100%,36mm);max-height:16mm;margin:6px 0;object-fit:contain">':'')+'<b>'+escapeHtml(doc[p+'Name']||'—')+'</b><span>'+escapeHtml(detail)+'</span></div>'}
 function preview(){let net=0,tax=0,bad=false;const rows=doc.items.map(r=>{const a=amount(r);if(a){net+=a.net;tax+=a.tax}else bad=true;return '<tr>'+[escapeHtml(r.name||'—'),escapeHtml(r.quantity+' '+r.unit),Number.isFinite(number(r.price||0))?money(round(number(r.price||0))):'—',escapeHtml('%'+(r.vat||0)),a?money(a.net):'—'].map(t=>'<td>'+t+'</td>').join('')+'</tr>'}).join('');
-$('#paper').innerHTML='<div class="docHead"><div><h2>Proforma Fatura</h2><div class="meta">'+escapeHtml(doc.no)+' &nbsp; · &nbsp; '+escapeHtml(doc.date.split('-').reverse().join('.'))+'</div></div>'+((doc.sellerName||'').trim().toLocaleLowerCase('tr-TR')==='devran mali müşavirlik'?'<img class="doc-logo" src="devran-logo.webp" alt="Devran Mali Müşavirlik">':'')+'</div><div class="parties">'+party('seller','DÜZENLEYEN')+party('buyer','ALICI')+'</div><table><thead><tr><th>Açıklama</th><th>Miktar</th><th>Birim fiyat¹</th><th>KDV</th><th>Net tutar</th></tr></thead><tbody>'+rows+'</tbody></table><small>¹ '+escapeHtml(doc.mode)+'</small><div class="totals">'+[['Ara toplam',net],['Toplam KDV',tax],['Genel toplam',net+tax]].map(([label,value],i)=>'<div class="'+(i===2?'total':'')+'"><span>'+label+'</span><b>'+(bad?'—':money(value))+'</b></div>').join('')+'</div>'+(bad?'<p>Miktar, fiyat ve KDV alanlarını kontrol edin.</p>':'')+(doc.notes?'<b>Teklif koşulları</b><p class="note">'+escapeHtml(doc.notes)+'</p>':'')+'<footer class="foot" style="display:flex;align-items:center;justify-content:space-between;gap:12px;break-inside:avoid"><span>Bu belge teklif amacıyla hazırlanmıştır.</span><span style="display:flex;align-items:center;gap:6px"><span>Uygulama</span><img src="devran-logo.webp" alt="Devran Mali Müşavirlik" style="width:15mm;height:auto"></span></footer>'}
+$('#paper').innerHTML='<div class="docHead"><div><h2>Proforma Fatura</h2><div class="meta">'+escapeHtml(doc.no)+' &nbsp; · &nbsp; '+escapeHtml(doc.date.split('-').reverse().join('.'))+'</div></div>'+(doc.sellerLogo===undefined&&(doc.sellerName||'').trim().toLocaleLowerCase('tr-TR')==='devran mali müşavirlik'?'<img class="doc-logo" src="devran-logo.webp" alt="Devran Mali Müşavirlik">':'')+'</div><div class="parties">'+party('seller','DÜZENLEYEN')+party('buyer','ALICI')+'</div><table><thead><tr><th>Açıklama</th><th>Miktar</th><th>Birim fiyat¹</th><th>KDV</th><th>Net tutar</th></tr></thead><tbody>'+rows+'</tbody></table><small>¹ '+escapeHtml(doc.mode)+'</small><div class="totals">'+[['Ara toplam',net],['Toplam KDV',tax],['Genel toplam',net+tax]].map(([label,value],i)=>'<div class="'+(i===2?'total':'')+'"><span>'+label+'</span><b>'+(bad?'—':money(value))+'</b></div>').join('')+'</div>'+(bad?'<p>Miktar, fiyat ve KDV alanlarını kontrol edin.</p>':'')+(doc.notes?'<b>Teklif koşulları</b><p class="note">'+escapeHtml(doc.notes)+'</p>':'')+'<footer class="foot" style="display:flex;align-items:center;justify-content:space-between;gap:12px;break-inside:avoid"><span>Bu belge teklif amacıyla hazırlanmıştır.</span><span style="display:flex;align-items:center;gap:6px"><span>Uygulama</span><img src="devran-logo.webp" alt="Devran Mali Müşavirlik" style="width:15mm;height:auto"></span></footer>'}
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset.key)doc[t.dataset.key]=t.value;else if(t.dataset.prop)doc.items[Number(t.dataset.row)][t.dataset.prop]=t.value;else if(t.id==='notes')doc.notes=t.value;else return;preview();save()});
 $('#add').onclick=()=>{doc.items.push(row());drawLines();preview();save();$('#lines .item:last-child input').focus()};
 $('#lines').onclick=e=>{if(e.target.dataset.remove!==undefined){doc.items.splice(Number(e.target.dataset.remove),1);drawLines();preview();save()}};
