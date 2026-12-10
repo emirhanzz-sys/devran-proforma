@@ -1,81 +1,62 @@
+"""Print the editor's own document with the Chromium A4 print engine."""
 import base64
-from io import BytesIO
+import json
+import os
+import re
+import shutil
+import subprocess
 from pathlib import Path
-from xml.sax.saxutils import escape
-
-from PIL import Image as PILImage
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_RIGHT
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import mm
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Image, LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
-for name, file in [('Devran', 'DejaVuSans.ttf'), ('DevranBold', 'DejaVuSans-Bold.ttf')]:
-    pdfmetrics.registerFont(TTFont(name, str(ROOT / file)))
+FIELDS = ('no', 'date', 'currency', 'mode', 'sellerName', 'sellerAddress', 'sellerTax',
+          'sellerOffice', 'buyerName', 'buyerAddress', 'buyerTax', 'buyerOffice', 'notes')
+ITEM_FIELDS = ('name', 'quantity', 'unit', 'price', 'vat')
 
 
-def paragraph(value, size=10, bold=False, right=False):
-    style = ParagraphStyle('text', fontName='DevranBold' if bold else 'Devran',
-                           fontSize=size, leading=size * 1.4, alignment=TA_RIGHT if right else 0)
-    return Paragraph(escape(str(value or '')).replace('\n', '<br/>'), style)
+def print_document(data):
+    invoice = {key: str(data.get(key, '')) for key in FIELDS}
+    if invoice['currency'] not in ('TRY', 'USD', 'EUR', 'GBP'):
+        raise ValueError('Unsupported currency')
+    invoice['items'] = [{key: str(row.get(key, '')) for key in ITEM_FIELDS}
+                        for row in data['items']]
+    logo = data.get('sellerLogo')
+    if logo:
+        if not re.fullmatch(r'data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+', logo):
+            raise ValueError('Invalid logo')
+        if len(logo) > 2_000_000:
+            raise ValueError('Invalid logo size')
+        base64.b64decode(logo.partition(',')[2], validate=True)
+        invoice['sellerLogo'] = logo
 
-
-def logo_image(source, max_width, max_height):
-    with PILImage.open(source) as img:
-        img.thumbnail((800, 500))
-        buf = BytesIO()
-        img.convert('RGBA').save(buf, 'PNG')
-        scale = min(max_width / img.width, max_height / img.height)
-        buf.seek(0)
-        logo = Image(buf, width=img.width * scale, height=img.height * scale)
-        logo.hAlign = 'LEFT'
-        return logo
+    model = json.dumps(invoice, ensure_ascii=True).replace('<', r'\u003c')
+    source = (ROOT / 'index.html').read_text(encoding='utf-8')
+    script = (ROOT / 'app.js').read_text(encoding='utf-8')
+    # Execute the same preview and print functions the two browser buttons use.
+    script += f'\ndoc={model};preview();document.body.replaceChildren(printablePaper());'
+    source = source.replace('<script src="app.js"></script>', '<script>'+script+'</script>')
+    csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
+    return source.replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'">')
 
 
 def render_pdf(data):
-    output = BytesIO()
-    pdf = SimpleDocTemplate(output, pagesize=A4, leftMargin=14*mm, rightMargin=14*mm,
-                            topMargin=13*mm, bottomMargin=33*mm, title='Proforma '+data['no'])
-    def footer(canvas, document):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor('#abb4bf'))
-        canvas.line(14*mm, 29*mm, 196*mm, 29*mm)
-        canvas.setFont('Devran', 8)
-        canvas.drawString(14*mm, 25*mm, 'Bu belge teklif amacıyla hazırlanmıştır.')
-        canvas.drawString(14*mm, 13*mm, 'Bu uygulama Devran Mali Müşavirlik tarafından geliştirilmiştir.')
-        canvas.drawRightString(196*mm, 13*mm, str(document.page))
-        canvas.restoreState()
-
-    parts = [paragraph('Proforma Fatura', 24, True),
-             paragraph(data['no']+'  ·  '+'.'.join(data['date'].split('-')[::-1])), Spacer(1, 7*mm)]
-    parties = []
-    for key, label in [('seller', 'DÜZENLEYEN'), ('buyer', 'ALICI')]:
-        block = [paragraph(label, 8)]
-        if key == 'seller':
-            logo = data.get('sellerLogo')
-            if logo:
-                raw = base64.b64decode(logo.split(',',1)[1], validate=True)
-                block.append(logo_image(BytesIO(raw), 36*mm, 16*mm))
-        block.append(paragraph(data[key+'Name'], 11, True))
-        for field, prefix in [('Address',''),('Office','Vergi dairesi: '),('Tax','VKN / TCKN: ')]:
-            if data.get(key+field):
-                block.append(paragraph(prefix+data[key+field], 9))
-        parties.append(block)
-    parts += [Table([parties], colWidths=[89*mm,89*mm], style=[('VALIGN',(0,0),(-1,-1),'TOP')]), Spacer(1, 7*mm)]
-    headers = ['Ürün / hizmet','Miktar','Birim fiyat','KDV','Net tutar']
-    rows = [[paragraph(x,9,True) for x in headers]]
-    for item in data['items']:
-        rows.append([paragraph(item[k],9,right=i>0) for i,k in enumerate(('description','quantity','price','vat','net'))])
-    parts += [LongTable(rows,repeatRows=1,splitInRow=1,colWidths=[65*mm,26*mm,34*mm,16*mm,37*mm],
-                        style=TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('BACKGROUND',(0,0),(-1,0),colors.HexColor('#eef1f4')),('LINEBELOW',(0,0),(-1,-1),0.4,colors.lightgrey)])),
-              paragraph('Birim fiyatlar: '+data['mode'],8),Spacer(1,4*mm)]
-    for title,value in zip(['Ara toplam','Toplam KDV','Genel toplam'],data['totals']):
-        parts.append(paragraph(title+'    '+value,11,title=='Genel toplam',True))
-    if data.get('notes'):
-        parts += [Spacer(1,5*mm),paragraph('Teklif koşulları',10,True),paragraph(data['notes'])]
-    pdf.build(parts,onFirstPage=footer,onLaterPages=footer)
-    return output.getvalue()
+    browser = shutil.which('chromium-headless-shell') or shutil.which('chromium')
+    if not browser:
+        raise RuntimeError('Chromium print engine missing')
+    with TemporaryDirectory() as folder:
+        work = Path(folder)
+        html = work / 'invoice.html'
+        pdf = work / 'invoice.pdf'
+        html.write_text(print_document(data), encoding='utf-8')
+        command = [browser, '--headless', '--disable-gpu', '--disable-dev-shm-usage',
+                   '--disable-background-networking', '--hide-scrollbars', '--no-pdf-header-footer',
+                   '--user-data-dir='+str(work/'profile'), '--virtual-time-budget=2000',
+                   '--print-to-pdf='+str(pdf), html.as_uri()]
+        # Streamlit runs in a container without a usable Chromium sandbox.
+        # Each render opens a private local page with trusted scripts and no network sources.
+        command.insert(1, '--no-sandbox')
+        subprocess.run(command, check=True, timeout=45, capture_output=True, env={**os.environ,'HOME':folder})
+        result = pdf.read_bytes()
+        if not result.startswith(b'%PDF-'):
+            raise ValueError('Invalid PDF output')
+        return result

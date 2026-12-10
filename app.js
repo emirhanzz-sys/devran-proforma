@@ -68,6 +68,7 @@ $('#add').onclick=()=>{doc.items.push(row());drawLines();preview();save();$('#li
 $('#lines').onclick=e=>{if(e.target.dataset.remove!==undefined){doc.items.splice(Number(e.target.dataset.remove),1);drawLines();preview();save()}};
 $('#fresh').onclick=()=>{save();let saved=[];try{saved=records()}catch{}doc=blank(doc,saved);editor();save();window.scrollTo(0,0)};
 function validForOutput(){const missing=!doc.sellerName.trim()||!doc.buyerName.trim()||!doc.no.trim()||!doc.date||!doc.items.length||doc.items.some(r=>!r.name.trim()||!amount(r)||!r.price.trim()||number(r.quantity)<=0);if(missing){alert('Firma ve müşteri adını, belge no ve tarihini doldurun. Her kalem için açıklama, pozitif miktar ve geçerli fiyat girin.');return false}return true}
+function printablePaper(){return $('#paper').cloneNode(true)}
 $('#print').onclick=()=>{if(!validForOutput())return;const sheet=window.open('','_blank');
   if(!sheet){window.print();return}
   const out=sheet.document;
@@ -75,7 +76,7 @@ $('#print').onclick=()=>{if(!validForOutput())return;const sheet=window.open('',
   out.title='Proforma '+doc.no;
   const base=out.createElement('base');base.href=document.baseURI;out.head.append(base);
   document.querySelectorAll('style').forEach(style=>out.head.append(style.cloneNode(true)));
-  out.body.append($('#paper').cloneNode(true));
+  out.body.append(printablePaper());
   Promise.all(Array.from(out.images,image=>image.decode().catch(()=>{}))).then(()=>{
     sheet.focus();sheet.print();
   })};
@@ -91,12 +92,7 @@ $('#pdf').onclick=()=>{
   pendingPDF=crypto.randomUUID();
   $('#pdf').disabled=true;
   $('#pdf-state').textContent='PDF hazırlanıyor…';
-  const items=doc.items.map(r=>{
-    const a=amount(r);
-    return {description:r.name,quantity:r.quantity+' '+r.unit,price:money(round(number(r.price))),vat:'%'+(r.vat||0),net:money(a.net)};
-  });
-  const payload={...doc,items,totals:[...document.querySelectorAll('.totals b')].map(el=>el.textContent)};
-  toStreamlit('streamlit:setComponentValue',{value:{id:pendingPDF,document:payload},dataType:'json'});
+  toStreamlit('streamlit:setComponentValue',{value:{id:pendingPDF,document:doc},dataType:'json'});
 };
 window.addEventListener('message',e=>{
   if(e.source!==parent||e.data?.type!=='streamlit:render')return;
