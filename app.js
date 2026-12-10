@@ -68,18 +68,6 @@ $('#add').onclick=()=>{doc.items.push(row());drawLines();preview();save();$('#li
 $('#lines').onclick=e=>{if(e.target.dataset.remove!==undefined){doc.items.splice(Number(e.target.dataset.remove),1);drawLines();preview();save()}};
 $('#fresh').onclick=()=>{save();let saved=[];try{saved=records()}catch{}doc=blank(doc,saved);editor();save();window.scrollTo(0,0)};
 function validForOutput(){const missing=!doc.sellerName.trim()||!doc.buyerName.trim()||!doc.no.trim()||!doc.date||!doc.items.length||doc.items.some(r=>!r.name.trim()||!amount(r)||!r.price.trim()||number(r.quantity)<=0);if(missing){alert('Firma ve müşteri adını, belge no ve tarihini doldurun. Her kalem için açıklama, pozitif miktar ve geçerli fiyat girin.');return false}return true}
-function printablePaper(){return $('#paper').cloneNode(true)}
-$('#print').onclick=()=>{if(!validForOutput())return;const sheet=window.open('','_blank');
-  if(!sheet){window.print();return}
-  const out=sheet.document;
-  out.documentElement.lang='tr';
-  out.title='Proforma '+doc.no;
-  const base=out.createElement('base');base.href=document.baseURI;out.head.append(base);
-  document.querySelectorAll('style').forEach(style=>out.head.append(style.cloneNode(true)));
-  out.body.append(printablePaper());
-  Promise.all(Array.from(out.images,image=>image.decode().catch(()=>{}))).then(()=>{
-    sheet.focus();sheet.print();
-  })};
 $('#archive').onclick=()=>{let docs=[];try{docs=records()}catch{}$('#list').replaceChildren();for(const d of docs){let box=document.createElement('div'),name=document.createElement('span'),open=document.createElement('button');box.className='saved';name.textContent=d.no+' · '+(d.buyerName||'İsimsiz müşteri');open.textContent='Aç';open.onclick=()=>{doc=d;editor();$('#library').close();save()};box.append(name,open);$('#list').append(box)}if(!docs.length)$('#list').textContent='Henüz kayıtlı belge yok.';$('#library').showModal()};
 $('#close').onclick=()=>$('#library').close();editor();$('#status').textContent=all.length?'Bu tarayıcıya kaydedildi':'Taslak bu tarayıcıya otomatik kaydedilir';
 
@@ -87,28 +75,64 @@ let pendingPDF=null;
 function toStreamlit(type, extra={}){
   parent.postMessage({isStreamlitMessage:true,type,...extra},'*');
 }
-$('#pdf').onclick=()=>{
+let printTab=null;
+let outputMode='pdf';
+let previous=null;
+function showOutput(file){
+  const link=document.createElement('a');
+  link.href=file.url;
+  if(outputMode==='pdf'){
+    link.download=file.name;link.textContent='PDF dosyasını indir';
+    $('#pdf-state').replaceChildren(link);link.click();return;
+  }
+  link.target='_blank';link.rel='noopener';link.textContent='Yazdırılacak PDF’yi aç';
+  $('#pdf-state').replaceChildren(link);
+  if(!printTab||printTab.closed){link.click();return}
+  const out=printTab.document;
+  const frame=out.createElement('iframe');
+  frame.title=file.name;frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0';
+  frame.onload=()=>{try{frame.contentWindow.focus();frame.contentWindow.print()}catch{}};
+  frame.src=file.url;out.body.replaceChildren(frame);
+}
+let requestKey='';
+function requestOutput(mode){
   if(!validForOutput()||pendingPDF)return;
+  outputMode=mode;
+  if(mode==='print'){
+    printTab=window.open('','_blank');
+    if(printTab){printTab.document.title='Proforma '+doc.no;printTab.document.body.textContent='Yazdırma belgesi hazırlanıyor…'}
+  }
+  requestKey=JSON.stringify(doc,(key,value)=>key==='time'?undefined:value);
+  if(previous?.key===requestKey){showOutput(previous);return}
   pendingPDF=crypto.randomUUID();
+  $('#print').disabled=true;
   $('#pdf').disabled=true;
   $('#pdf-state').textContent='PDF hazırlanıyor…';
-  toStreamlit('streamlit:setComponentValue',{value:{id:pendingPDF,document:doc},dataType:'json'});
+  const items=doc.items.map(r=>{
+    const a=amount(r);
+    return {description:r.name,quantity:r.quantity+' '+r.unit,price:money(round(number(r.price))),vat:'%'+(r.vat||0),net:money(a.net)};
+  });
+  const now=new Date();
+  const printStamp=now.toLocaleDateString('tr-TR',{day:'2-digit',month:'2-digit',year:'numeric'})+' '+now.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
+  const payload={...doc,printStamp,items,totals:[...document.querySelectorAll('.totals b')].map(el=>el.textContent)};
+  toStreamlit('streamlit:setComponentValue',{value:{id:pendingPDF,document:payload},dataType:'json'});
 };
+$('#pdf').onclick=()=>requestOutput('pdf');
+$('#print').onclick=()=>requestOutput('print');
 window.addEventListener('message',e=>{
   if(e.source!==parent||e.data?.type!=='streamlit:render')return;
   toStreamlit('streamlit:setFrameHeight',{height:1100});
   const result=e.data.args?.result;
   if(!result||!pendingPDF||result.id!==pendingPDF)return;
   pendingPDF=null;
-  $('#pdf').disabled=false;
+  $('#pdf').disabled=false;$('#print').disabled=false;
   const status=$('#pdf-state');
-  if(result.error){status.textContent=result.error;return}
+  if(result.error){status.textContent=result.error;if(outputMode==='print'&&printTab&&!printTab.closed)printTab.close();return}
   const bytes=Uint8Array.from(atob(result.pdf),c=>c.charCodeAt(0));
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-  const link=document.createElement('a');
-  link.href=url;link.download=result.name;link.textContent='PDF dosyasını indir';
-  status.replaceChildren(link);
-  link.click();
+  if(previous)URL.revokeObjectURL(previous.url);
+  previous={url,name:result.name,key:requestKey};
+  showOutput(previous);
 });
 toStreamlit('streamlit:componentReady',{apiVersion:1});
 toStreamlit('streamlit:setFrameHeight',{height:1100});

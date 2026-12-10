@@ -13,14 +13,14 @@ st.set_page_config(page_title="Devran | Proforma Fatura", page_icon=str(ROOT / "
 
 
 @st.cache_resource
-def frontend():
+def frontend(version):
     directory = TemporaryDirectory()
     for name in ("index.html", "app.js", "devran-mark.png", "devran-logo.webp"):
         shutil.copyfile(ROOT / name, Path(directory.name) / name)
     return directory
 
 
-editor = components.declare_component("devran_proforma", path=frontend().name)
+editor = components.declare_component("devran_proforma", path=frontend((ROOT / "app.js").stat().st_mtime_ns).name)
 result = st.session_state.get("pdf_result", {})
 request = editor(result=result, key="editor", default=None)
 if request and request["id"] != result.get("id"):
