@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="Devran | Proforma Fatura", page_icon=str(ROOT / "devran-mark.png"), layout="wide", initial_sidebar_state="collapsed")
 
 
-@st.cache_data
 def editor_html() -> str:
     page = (ROOT / "index.html").read_text(encoding="utf-8")
     script = (ROOT / "app.js").read_text(encoding="utf-8")
