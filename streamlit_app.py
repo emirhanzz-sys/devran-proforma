@@ -15,7 +15,7 @@ st.set_page_config(page_title="Devran | Proforma Fatura", page_icon=str(ROOT / "
 @st.cache_resource
 def frontend(version):
     directory = TemporaryDirectory()
-    for name in ("index.html", "app.js", "devran-mark.png", "devran-logo.webp"):
+    for name in ("index.html", "app.js", "xlsx.full.min.js", "excel-import.js", "Proforma_Kalemleri.xlsx", "devran-mark.png", "devran-logo.webp"):
         shutil.copyfile(ROOT / name, Path(directory.name) / name)
     return directory
 
