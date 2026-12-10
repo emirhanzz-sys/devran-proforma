@@ -1,22 +1,36 @@
-"""Devran proforma editörünü ziyaretçinin tarayıcısında çalıştırır."""
-import base64
 from pathlib import Path
+from tempfile import TemporaryDirectory
+import base64
+import re
+import shutil
 
 import streamlit as st
 import streamlit.components.v1 as components
+from proforma_pdf import render_pdf
 
 ROOT = Path(__file__).resolve().parent
-st.set_page_config(page_title="Devran | Proforma Fatura", page_icon=str(ROOT / "devran-mark.png"), layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Devran | Proforma Fatura", page_icon=str(ROOT / "devran-mark.png"), layout="wide")
 
 
-def editor_html() -> str:
-    page = (ROOT / "index.html").read_text(encoding="utf-8")
-    script = (ROOT / "app.js").read_text(encoding="utf-8")
-    page = page.replace('<script src="app.js"></script>', f"<script>{script}</script>")
-    for name, mime in (("devran-logo.webp", "image/webp"), ("devran-mark.png", "image/png")):
-        data = base64.b64encode((ROOT / name).read_bytes()).decode("ascii")
-        page = page.replace(name, f"data:{mime};base64,{data}")
-    return page
+@st.cache_resource
+def frontend():
+    directory = TemporaryDirectory()
+    for name in ("index.html", "app.js", "devran-mark.png", "devran-logo.webp"):
+        shutil.copyfile(ROOT / name, Path(directory.name) / name)
+    return directory
 
 
-components.html(editor_html(), height=1100, scrolling=True)
+editor = components.declare_component("devran_proforma", path=frontend().name)
+result = st.session_state.get("pdf_result", {})
+request = editor(result=result, key="editor", default=None)
+if request and request["id"] != result.get("id"):
+    response = {"id": request["id"]}
+    try:
+        data = request["document"]
+        response["pdf"] = base64.b64encode(render_pdf(data)).decode("ascii")
+        name = re.sub(r'[^\w. -]', '-', data["no"]).strip(". ") or "Proforma"
+        response["name"] = name + ".pdf"
+    except Exception:
+        response["error"] = "PDF hazırlanamadı. Belge bilgilerini ve logoyu kontrol ederek tekrar deneyin."
+    st.session_state["pdf_result"] = response
+    st.rerun()

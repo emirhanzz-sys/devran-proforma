@@ -62,11 +62,57 @@ const footerStyle=document.createElement('style');
 footerStyle.textContent='.paper{display:flex;flex-direction:column}.devran-footer{margin-top:auto;break-inside:avoid}@media print{.paper{display:block;position:relative;min-height:268mm;box-sizing:border-box;padding-bottom:28mm}.devran-footer{position:absolute;left:0;right:0;bottom:0}}';
 document.head.append(footerStyle);
 function preview(){let net=0,tax=0,bad=false;const rows=doc.items.map(r=>{const a=amount(r);if(a){net+=a.net;tax+=a.tax}else bad=true;return '<tr>'+[escapeHtml(r.name||'—'),escapeHtml(r.quantity+' '+r.unit),Number.isFinite(number(r.price||0))?money(round(number(r.price||0))):'—',escapeHtml('%'+(r.vat||0)),a?money(a.net):'—'].map(t=>'<td>'+t+'</td>').join('')+'</tr>'}).join('');
-$('#paper').innerHTML='<div class="docHead"><div><h2>Proforma Fatura</h2><div class="meta">'+escapeHtml(doc.no)+' &nbsp; · &nbsp; '+escapeHtml(doc.date.split('-').reverse().join('.'))+'</div></div>'+(doc.sellerLogo===undefined&&(doc.sellerName||'').trim().toLocaleLowerCase('tr-TR')==='devran mali müşavirlik'?'<img class="doc-logo" src="devran-logo.webp" alt="Devran Mali Müşavirlik">':'')+'</div><div class="parties">'+party('seller','DÜZENLEYEN')+party('buyer','ALICI')+'</div><table><thead><tr><th>Açıklama</th><th>Miktar</th><th>Birim fiyat¹</th><th>KDV</th><th>Net tutar</th></tr></thead><tbody>'+rows+'</tbody></table><small>¹ '+escapeHtml(doc.mode)+'</small><div class="totals">'+[['Ara toplam',net],['Toplam KDV',tax],['Genel toplam',net+tax]].map(([label,value],i)=>'<div class="'+(i===2?'total':'')+'"><span>'+label+'</span><b>'+(bad?'—':money(value))+'</b></div>').join('')+'</div>'+(bad?'<p>Miktar, fiyat ve KDV alanlarını kontrol edin.</p>':'')+(doc.notes?'<b>Teklif koşulları</b><p class="note">'+escapeHtml(doc.notes)+'</p>':'')+'<footer class="foot devran-footer"><div>Bu belge teklif amacıyla hazırlanmıştır.</div><div style="display:flex;align-items:center;gap:3mm;margin-top:3mm"><img src="devran-logo.webp" alt="Devran Mali Müşavirlik" style="width:15mm;height:auto;flex:none"><span>Bu uygulama <strong>Devran Mali Müşavirlik</strong> tarafından geliştirilmiştir.</span></div></footer>'}
+$('#paper').innerHTML='<div class="docHead"><div><h2>Proforma Fatura</h2><div class="meta">'+escapeHtml(doc.no)+' &nbsp; · &nbsp; '+escapeHtml(doc.date.split('-').reverse().join('.'))+'</div></div>'+'</div><div class="parties">'+party('seller','DÜZENLEYEN')+party('buyer','ALICI')+'</div><table><thead><tr><th>Açıklama</th><th>Miktar</th><th>Birim fiyat¹</th><th>KDV</th><th>Net tutar</th></tr></thead><tbody>'+rows+'</tbody></table><small>¹ '+escapeHtml(doc.mode)+'</small><div class="totals">'+[['Ara toplam',net],['Toplam KDV',tax],['Genel toplam',net+tax]].map(([label,value],i)=>'<div class="'+(i===2?'total':'')+'"><span>'+label+'</span><b>'+(bad?'—':money(value))+'</b></div>').join('')+'</div>'+(bad?'<p>Miktar, fiyat ve KDV alanlarını kontrol edin.</p>':'')+(doc.notes?'<b>Teklif koşulları</b><p class="note">'+escapeHtml(doc.notes)+'</p>':'')+'<footer class="foot devran-footer"><div>Bu belge teklif amacıyla hazırlanmıştır.</div><div style="display:flex;align-items:center;gap:3mm;margin-top:3mm"><span>Bu uygulama <strong>Devran Mali Müşavirlik</strong> tarafından geliştirilmiştir.</span></div></footer>'}
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset.key)doc[t.dataset.key]=t.value;else if(t.dataset.prop)doc.items[Number(t.dataset.row)][t.dataset.prop]=t.value;else if(t.id==='notes')doc.notes=t.value;else return;preview();save()});
 $('#add').onclick=()=>{doc.items.push(row());drawLines();preview();save();$('#lines .item:last-child input').focus()};
 $('#lines').onclick=e=>{if(e.target.dataset.remove!==undefined){doc.items.splice(Number(e.target.dataset.remove),1);drawLines();preview();save()}};
 $('#fresh').onclick=()=>{save();let saved=[];try{saved=records()}catch{}doc=blank(doc,saved);editor();save();window.scrollTo(0,0)};
-$('#print').onclick=()=>{let missing=!doc.sellerName.trim()||!doc.buyerName.trim()||!doc.no.trim()||!doc.date||!doc.items.length||doc.items.some(r=>!r.name.trim()||!amount(r)||!r.price.trim()||number(r.quantity)<=0);if(missing){alert('Firma ve müşteri adını, belge no ve tarihini doldurun. Her kalem için açıklama, pozitif miktar ve geçerli fiyat girin.');return}document.title='Proforma '+doc.no;window.print()};
+function validForOutput(){const missing=!doc.sellerName.trim()||!doc.buyerName.trim()||!doc.no.trim()||!doc.date||!doc.items.length||doc.items.some(r=>!r.name.trim()||!amount(r)||!r.price.trim()||number(r.quantity)<=0);if(missing){alert('Firma ve müşteri adını, belge no ve tarihini doldurun. Her kalem için açıklama, pozitif miktar ve geçerli fiyat girin.');return false}return true}
+$('#print').onclick=()=>{if(!validForOutput())return;const sheet=window.open('','_blank');
+  if(!sheet){window.print();return}
+  const out=sheet.document;
+  out.documentElement.lang='tr';
+  out.title='Proforma '+doc.no;
+  const base=out.createElement('base');base.href=document.baseURI;out.head.append(base);
+  document.querySelectorAll('style').forEach(style=>out.head.append(style.cloneNode(true)));
+  out.body.append($('#paper').cloneNode(true));
+  Promise.all(Array.from(out.images,image=>image.decode().catch(()=>{}))).then(()=>{
+    sheet.focus();sheet.print();
+  })};
 $('#archive').onclick=()=>{let docs=[];try{docs=records()}catch{}$('#list').replaceChildren();for(const d of docs){let box=document.createElement('div'),name=document.createElement('span'),open=document.createElement('button');box.className='saved';name.textContent=d.no+' · '+(d.buyerName||'İsimsiz müşteri');open.textContent='Aç';open.onclick=()=>{doc=d;editor();$('#library').close();save()};box.append(name,open);$('#list').append(box)}if(!docs.length)$('#list').textContent='Henüz kayıtlı belge yok.';$('#library').showModal()};
 $('#close').onclick=()=>$('#library').close();editor();$('#status').textContent=all.length?'Bu tarayıcıya kaydedildi':'Taslak bu tarayıcıya otomatik kaydedilir';
+
+let pendingPDF=null;
+function toStreamlit(type, extra={}){
+  parent.postMessage({isStreamlitMessage:true,type,...extra},'*');
+}
+$('#pdf').onclick=()=>{
+  if(!validForOutput()||pendingPDF)return;
+  pendingPDF=crypto.randomUUID();
+  $('#pdf').disabled=true;
+  $('#pdf-state').textContent='PDF hazırlanıyor…';
+  const items=doc.items.map(r=>{
+    const a=amount(r);
+    return {description:r.name,quantity:r.quantity+' '+r.unit,price:money(round(number(r.price))),vat:'%'+(r.vat||0),net:money(a.net)};
+  });
+  const payload={...doc,items,totals:[...document.querySelectorAll('.totals b')].map(el=>el.textContent)};
+  toStreamlit('streamlit:setComponentValue',{value:{id:pendingPDF,document:payload},dataType:'json'});
+};
+window.addEventListener('message',e=>{
+  if(e.source!==parent||e.data?.type!=='streamlit:render')return;
+  toStreamlit('streamlit:setFrameHeight',{height:1100});
+  const result=e.data.args?.result;
+  if(!result||!pendingPDF||result.id!==pendingPDF)return;
+  pendingPDF=null;
+  $('#pdf').disabled=false;
+  const status=$('#pdf-state');
+  if(result.error){status.textContent=result.error;return}
+  const bytes=Uint8Array.from(atob(result.pdf),c=>c.charCodeAt(0));
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+  const link=document.createElement('a');
+  link.href=url;link.download=result.name;link.textContent='PDF dosyasını indir';
+  status.replaceChildren(link);
+  link.click();
+});
+toStreamlit('streamlit:componentReady',{apiVersion:1});
+toStreamlit('streamlit:setFrameHeight',{height:1100});
