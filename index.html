@@ -23,8 +23,9 @@ label{color:#34445a}input,select,textarea{border-color:#cbd2db;color:var(--ink)}
 <div class="layout"><div class="edit"><section class="card"><h2>Belge bilgileri</h2><div class="grid" id="document"></div></section>
 <section class="card"><details id="seller"><summary>Düzenleyen firma</summary><div class="grid"></div></details></section>
 <section class="card"><h2>Müşteri bilgileri</h2><div class="grid" id="buyer"></div></section>
-<section class="card"><h2>Ürün ve hizmetler</h2><p><a href="Proforma_Kalemleri.xlsx" download>Excel şablonunu indir</a></p><label>Excel’den kalem ekle<input id="import-excel" type="file" accept=".xlsx,.xls"></label><small>İlk sayfadaki kalemler mevcut listenin sonuna eklenir.</small><p id="excel-status" role="status"></p><div id="lines"></div><button class="add" id="add">＋ Kalem ekle</button></section>
-<section class="card"><label>Teklif notu ve ödeme koşulları<textarea id="notes" rows="3" placeholder="Ödeme, teslimat veya geçerlilik koşulları"></textarea></label></section></div>
+<section class="card"><h2>Ürün ve hizmetler</h2><div id="lines"></div><button class="add" id="add">＋ Kalem ekle</button></section>
+<section class="card"><label>Teklif notu ve ödeme koşulları<textarea id="notes" rows="3" placeholder="Ödeme, teslimat veya geçerlilik koşulları"></textarea></label></section>
+<section class="card"><h2>Excel ile toplu giriş</h2><p><a href="Proforma_Kalemleri.xlsx" download>Excel şablonunu indir</a></p><label>Excel’den kalem ekle<input id="import-excel" type="file" accept=".xlsx,.xls"></label><small>İlk sayfadaki kalemler mevcut listenin sonuna eklenir.</small><p id="excel-status" role="status"></p></section></div>
 <aside class="preview"><div class="phead"><span>Belge önizlemesi</span><span class="muted">A4 · Dikey</span></div><article class="paper" id="paper"></article></aside></div></main>
 <dialog id="library"><div class="shead"><h2>Belgelerim</h2><button id="close">Kapat</button></div><div id="list"></div></dialog>
 <script src="app.js"></script><script src="xlsx.full.min.js"></script><script src="excel-import.js"></script></html>

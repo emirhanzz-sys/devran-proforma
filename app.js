@@ -121,7 +121,7 @@ $('#pdf').onclick=()=>requestOutput('pdf');
 $('#print').onclick=()=>requestOutput('print');
 window.addEventListener('message',e=>{
   if(e.source!==parent||e.data?.type!=='streamlit:render')return;
-  toStreamlit('streamlit:setFrameHeight',{height:1100});
+  syncFrameHeight();
   const result=e.data.args?.result;
   if(!result||!pendingPDF||result.id!==pendingPDF)return;
   pendingPDF=null;
@@ -135,4 +135,9 @@ window.addEventListener('message',e=>{
   showOutput(previous);
 });
 toStreamlit('streamlit:componentReady',{apiVersion:1});
-toStreamlit('streamlit:setFrameHeight',{height:1100});
+syncFrameHeight();
+
+function syncFrameHeight(){
+  toStreamlit('streamlit:setFrameHeight', {height: Math.ceil(document.body.getBoundingClientRect().height)});
+}
+new ResizeObserver(syncFrameHeight).observe(document.body);
